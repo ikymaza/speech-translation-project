@@ -142,6 +142,11 @@ DEVICE = -1
 # Restart server jika ingin mengganti.
 PAKAI_MODEL_FINETUNED = True
 
+import os as _os
+# "1" = ASR diagnostik pada audio asli (perilaku skripsi, bawaan); "0" = dilewati
+DIAGNOSTIC_ASR = _os.environ.get("DIAGNOSTIC_ASR", "1") == "1"
+# "google" = perilaku sekarang (bawaan); "marian" = lokal, tanpa internet
+MT_MODE = _os.environ.get("MT_MODE", "google")
 
 PATH_MODEL_FINETUNED = (
     BASE_DIR
@@ -481,6 +486,15 @@ def _translate_text(
 
     source_lang = "id" if direction == "id-en" else "en"
     target_lang = "en" if direction == "id-en" else "id"
+
+    if MT_MODE == "marian":
+        try:
+            return _translate_with_marianmt_fallback(
+                source_text,
+                direction,
+            )
+        except Exception as e:
+            print(f"[MT_MODE=marian gagal, pakai jalur Google] {e}")
 
     # ----- Lapis 1: GoogleTranslator (dengan retry) -----
     for attempt in range(1, _TRANSLATE_RETRY_ATTEMPTS + 1):
@@ -1127,9 +1141,10 @@ def translate():
 
         t0 = time.perf_counter()
 
-        original_text = _run_asr(
-            signal,
-            direction,
+        original_text = (
+            _run_asr(signal, direction)
+            if DIAGNOSTIC_ASR
+            else None
         )
 
         t_asr_original = (
@@ -1152,6 +1167,8 @@ def translate():
             time.perf_counter() - t0
         )
 
+        if original_text is None:
+            original_text = source_text
 
         if _looks_like_whisper_hallucination(source_text):
 
